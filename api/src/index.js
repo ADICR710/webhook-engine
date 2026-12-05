@@ -135,6 +135,25 @@ app.get('/jobs/:id', async (req, res) => {
   }
 });
 
+
+// 5. Replay a failed or dead_letter job
+app.post('/jobs/:id/retry', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "UPDATE jobs SET status = 'pending', attempts = 0, next_run_at = NOW(), last_error = NULL, updated_at = NOW() WHERE id = $1 RETURNING *",
+      [req.params.id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+    const job = rows[0];
+    await redis.lpush(`queue:${job.queue_name}`, job.id);
+    res.json({ replayed: true, job });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`Ingestion API listening on http://localhost:${PORT}`);
